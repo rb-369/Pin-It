@@ -427,4 +427,158 @@ export const SHADOW_STYLES = /* css */ `
 .hidden {
   display: none !important;
 }
+
+/* Selection floating bar */
+.selection-bar {
+  position: fixed;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--pin-bg);
+  border: 1px solid var(--pin-border);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.4), 0 1px 2px rgba(0, 0, 0, 0.25);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  pointer-events: auto;
+  z-index: 2147483642;
+}
+
+.sel-btn {
+  border: none;
+  background: transparent;
+  color: var(--pin-text);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 5px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.sel-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.sel-btn.primary {
+  color: var(--pin-accent);
+}
+
+.sel-btn.primary:hover {
+  background: var(--pin-accent-soft);
+  color: var(--pin-accent-hover);
+}
+
+.sel-btn.unpin {
+  color: var(--pin-danger);
+}
+
+.sel-btn.unpin:hover {
+  background: rgba(248, 113, 113, 0.14);
+}
+
+.sel-btn.muted {
+  color: var(--pin-text-muted);
+}
+
+.sel-btn.muted:hover {
+  color: var(--pin-danger);
+  background: rgba(248, 113, 113, 0.12);
+}
+
+.sel-divider {
+  width: 1px;
+  height: 14px;
+  background: var(--pin-border);
+}
+
+/* Disable confirmation modal */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+  pointer-events: auto;
+  z-index: 2147483645;
+}
+
+.modal-card {
+  width: min(320px, 100%);
+  padding: 16px;
+  border-radius: 14px;
+  background: var(--pin-bg);
+  border: 1px solid var(--pin-border);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+  color: var(--pin-text);
+}
+
+.modal-title {
+  font-size: 14.5px;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+
+.modal-desc {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--pin-text-muted);
+  margin-bottom: 14px;
+}
+
+.modal-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.modal-btn {
+  width: 100%;
+  border: 1px solid var(--pin-border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  background: var(--pin-bg-elevated);
+  color: var(--pin-text);
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.modal-btn.primary {
+  background: var(--pin-accent-soft);
+  border-color: rgba(245, 158, 11, 0.45);
+  color: var(--pin-accent);
+}
+
+.modal-btn.primary:hover {
+  background: rgba(245, 158, 11, 0.28);
+}
+
+.modal-btn.danger {
+  color: var(--pin-danger);
+}
+
+.modal-btn.danger:hover {
+  background: rgba(248, 113, 113, 0.14);
+  border-color: rgba(248, 113, 113, 0.45);
+}
+
+.modal-btn.cancel {
+  background: transparent;
+  color: var(--pin-text-muted);
+}
+
+.modal-btn.cancel:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--pin-text);
+}
 `;

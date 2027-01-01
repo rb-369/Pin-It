@@ -18,12 +18,17 @@
         <span id="total-count" class="total-badge">0</span>
       </header>
 
+      <div id="status-banner" class="status-banner hidden"></div>
+
       <main id="content" class="content"></main>
 
       <footer class="footer">
-        <span><kbd>Alt+P</kbd> pin</span>
-        <span><kbd>Alt+N</kbd> next</span>
-        <span><kbd>Alt+Shift+B</kbd> back</span>
+        <div class="footer-hints">
+          <span><kbd>Alt+P</kbd> pin</span>
+          <span><kbd>Alt+N</kbd> next</span>
+          <span><kbd>Alt+Shift+B</kbd> back</span>
+        </div>
+        <button id="shortcuts-btn" type="button" class="link-btn">Shortcuts</button>
       </footer>
     </div>
     <script type="module" src="./popup.ts"></script>

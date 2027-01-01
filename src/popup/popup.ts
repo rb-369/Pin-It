@@ -1,10 +1,17 @@
-import { PinStorageService, setPendingJump } from '../shared/storage';
+import { PinStorageService, SettingsService, setPendingJump } from '../shared/storage';
 import { getHostname, normalizeUrl } from '../shared/url';
 import type { ExtensionMessage, PageRecord, Pin } from '../shared/types';
 
 const storage = new PinStorageService();
+const settingsService = new SettingsService();
 const contentEl = document.getElementById('content')!;
 const totalCountEl = document.getElementById('total-count')!;
+const statusBannerEl = document.getElementById('status-banner')!;
+const shortcutsBtn = document.getElementById('shortcuts-btn')!;
+
+shortcutsBtn.addEventListener('click', () => {
+  void chrome.tabs.create({ url: 'chrome://extensions/shortcuts' });
+});
 
 async function openAndJump(page: PageRecord, pin: Pin): Promise<void> {
   const targetNorm = normalizeUrl(page.rawUrl);
@@ -113,7 +120,54 @@ function renderPageCard(page: PageRecord): HTMLDivElement {
   return card;
 }
 
+async function renderStatusBanner(): Promise<void> {
+  const settings = await settingsService.getSettings();
+  const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  const activeUrl = activeTab?.url;
+  const activeHost =
+    activeUrl && (activeUrl.startsWith('http://') || activeUrl.startsWith('https://'))
+      ? getHostname(activeUrl).toLowerCase()
+      : null;
+
+  statusBannerEl.innerHTML = '';
+
+  if (settings.globallyDisabled) {
+    const msg = document.createElement('span');
+    msg.textContent = 'Pin It is disabled on all sites.';
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'enable-btn';
+    btn.textContent = 'Enable';
+    btn.addEventListener('click', async () => {
+      await settingsService.enableAll();
+      await render();
+    });
+    statusBannerEl.append(msg, btn);
+    statusBannerEl.classList.remove('hidden');
+    return;
+  }
+
+  if (activeHost && settings.disabledSites.includes(activeHost) && activeUrl) {
+    const msg = document.createElement('span');
+    msg.textContent = `Disabled on ${activeHost}`;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'enable-btn';
+    btn.textContent = 'Enable';
+    btn.addEventListener('click', async () => {
+      await settingsService.enableForSite(activeUrl);
+      await render();
+    });
+    statusBannerEl.append(msg, btn);
+    statusBannerEl.classList.remove('hidden');
+    return;
+  }
+
+  statusBannerEl.classList.add('hidden');
+}
+
 async function render(): Promise<void> {
+  await renderStatusBanner();
   const pages = await storage.listPages();
   const totalPins = pages.reduce((sum, p) => sum + p.pins.length, 0);
   totalCountEl.textContent = String(totalPins);

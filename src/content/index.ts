@@ -1,12 +1,23 @@
-import { STORAGE_KEY, type ExtensionMessage, type Pin } from '../shared/types';
-import { PinStorageService, consumePendingJump } from '../shared/storage';
-import { normalizeUrl } from '../shared/url';
-import { captureCurrentPin, resolvePinTarget } from './anchoring';
+import {
+  SETTINGS_KEY,
+  STORAGE_KEY,
+  type ExtensionMessage,
+  type Pin,
+} from '../shared/types';
+import {
+  PinStorageService,
+  SettingsService,
+  consumePendingJump,
+} from '../shared/storage';
+import { getHostname, normalizeUrl } from '../shared/url';
+import { captureCurrentPin, normalizeText, resolvePinTarget } from './anchoring';
 import { ReturnStack } from './return-stack';
 import { SHADOW_STYLES } from './ui/styles';
 import { FloatingPill } from './ui/pill';
 import { ScrollbarTicks } from './ui/ticks';
 import { InlineBadges } from './ui/badges';
+import { SelectionBar } from './ui/selection-bar';
+import { DisableModal } from './ui/disable-modal';
 
 const HOST_ID = 'pin-it-root';
 
@@ -14,12 +25,14 @@ function initPinItContent(): void {
   if (document.getElementById(HOST_ID)) return;
 
   const storage = new PinStorageService();
+  const settingsService = new SettingsService();
   const returnStack = new ReturnStack();
 
   let currentUrl = window.location.href;
   let currentNormalizedUrl = normalizeUrl(currentUrl);
   let pins: Pin[] = [];
   let cycleIndex = -1;
+  let isDisabled = false;
   const lastActionAt: Record<string, number> = {};
 
   const shouldRunAction = (action: string): boolean => {
@@ -59,10 +72,48 @@ function initPinItContent(): void {
   };
 
   const renderAll = () => {
+    layer.classList.toggle('hidden', isDisabled);
+    if (isDisabled) {
+      selectionBar.hide();
+      disableModal.hide();
+      syncBadge();
+      return;
+    }
     pill.update(pins, returnStack.size > 0);
     ticks.render(pins);
     badges.render(pins);
     syncBadge();
+  };
+
+  const findMatchingPinId = (selectedText: string): string | null => {
+    const clean = normalizeText(selectedText).toLowerCase();
+    if (!clean) return null;
+    const match = pins.find((p) => {
+      const quote = normalizeText(p.anchor.textQuote).toLowerCase();
+      if (!quote) return false;
+      return quote === clean || (clean.length >= 12 && (quote.includes(clean) || clean.includes(quote)));
+    });
+    return match?.id ?? null;
+  };
+
+  const copyText = async (text: string): Promise<void> => {
+    try {
+      await navigator.clipboard.writeText(text);
+      return;
+    } catch {
+      // Fallback for non-HTTPS or restricted clipboard permissions
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+      } finally {
+        ta.remove();
+      }
+    }
   };
 
   const jumpToPin = (pin: Pin, pushReturn = true) => {
@@ -145,11 +196,36 @@ function initPinItContent(): void {
     onClearPage: () => void clearPage(),
   });
 
+  const selectionBar = new SelectionBar(layer, {
+    onPin: () => void createPin(),
+    onUnpin: (pinId) => void deletePin(pinId),
+    onCopy: (text) => copyText(text),
+    onRequestDisable: () => disableModal.show(getHostname(window.location.href)),
+  });
+
+  const disableModal = new DisableModal(layer, {
+    onDisableSite: () => {
+      void settingsService.disableForSite(window.location.href).then(() => {
+        isDisabled = true;
+        renderAll();
+      });
+    },
+    onDisableAll: () => {
+      void settingsService.disableAll().then(() => {
+        isDisabled = true;
+        renderAll();
+      });
+    },
+  });
+
   const loadPins = async () => {
     currentUrl = window.location.href;
     currentNormalizedUrl = normalizeUrl(currentUrl);
+    isDisabled = await settingsService.isDisabledForUrl(currentUrl);
     pins = await storage.getPagePins(currentUrl);
     renderAll();
+
+    if (isDisabled) return;
 
     const pendingPinId = await consumePendingJump(currentUrl);
     if (pendingPinId) {
@@ -163,28 +239,100 @@ function initPinItContent(): void {
   // Initial load
   void loadPins();
 
-  // Keep inline badges aligned on scroll/resize
-  window.addEventListener('scroll', () => badges.schedulePositionUpdate(), { passive: true });
+  // Keep inline badges aligned on scroll/resize and hide selection bar while scrolling
+  window.addEventListener(
+    'scroll',
+    () => {
+      badges.schedulePositionUpdate();
+      if (selectionBar.isVisible()) selectionBar.hide();
+    },
+    { passive: true },
+  );
   window.addEventListener(
     'resize',
     () => {
+      selectionBar.hide();
       ticks.render(pins);
       badges.schedulePositionUpdate();
     },
     { passive: true },
   );
 
+  // Show floating action bar when user selects text on the page
+  let selTimer: number | null = null;
+  const evaluateSelection = () => {
+    if (isDisabled || disableModal.isOpen()) {
+      selectionBar.hide();
+      return;
+    }
+
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && isEditableTarget(active)) {
+      selectionBar.hide();
+      return;
+    }
+
+    const sel = window.getSelection();
+    const text = normalizeText(sel?.toString() ?? '');
+    if (!sel || sel.rangeCount === 0 || text.length < 2) {
+      selectionBar.hide();
+      return;
+    }
+
+    const range = sel.getRangeAt(0);
+    const rect = range.getBoundingClientRect();
+    if (rect.width === 0 && rect.height === 0) {
+      selectionBar.hide();
+      return;
+    }
+
+    selectionBar.show(rect, text, findMatchingPinId(text));
+  };
+
+  document.addEventListener('mouseup', (e) => {
+    if (e.target === host) return;
+    if (selTimer !== null) window.clearTimeout(selTimer);
+    selTimer = window.setTimeout(evaluateSelection, 40);
+  });
+
+  document.addEventListener('keyup', (e) => {
+    if (e.key === 'Escape' && disableModal.isOpen()) {
+      disableModal.hide();
+      return;
+    }
+    if (e.shiftKey || e.key === 'Escape') {
+      if (selTimer !== null) window.clearTimeout(selTimer);
+      selTimer = window.setTimeout(evaluateSelection, 40);
+    }
+  });
+
+  document.addEventListener('selectionchange', () => {
+    const sel = window.getSelection();
+    if (!sel || normalizeText(sel.toString()).length < 2) {
+      selectionBar.hide();
+    }
+  });
+
   // Sync changes from popup or other tabs
   chrome.storage.onChanged.addListener((changes, areaName) => {
-    if (areaName !== 'local' || !changes[STORAGE_KEY]) return;
-    void storage.getPagePins(window.location.href).then((nextPins) => {
-      pins = nextPins;
-      renderAll();
-    });
+    if (areaName !== 'local') return;
+    if (changes[SETTINGS_KEY]) {
+      void settingsService.isDisabledForUrl(window.location.href).then((disabled) => {
+        isDisabled = disabled;
+        renderAll();
+      });
+    }
+    if (changes[STORAGE_KEY]) {
+      void storage.getPagePins(window.location.href).then((nextPins) => {
+        pins = nextPins;
+        renderAll();
+      });
+    }
   });
 
   // Listen to background commands & popup jump requests
   chrome.runtime.onMessage.addListener((message: ExtensionMessage) => {
+    if (isDisabled) return;
     switch (message.type) {
       case 'CREATE_PIN':
         if (shouldRunAction('create')) void createPin();
@@ -221,19 +369,25 @@ function initPinItContent(): void {
   window.addEventListener(
     'keydown',
     (e: KeyboardEvent) => {
+      if (isDisabled) return;
       if (!e.altKey || e.ctrlKey || e.metaKey || e.repeat) return;
       if (isEditableTarget(e.target)) return;
 
-      if (e.code === 'KeyP' && !e.shiftKey) {
+      const key = e.key.toLowerCase();
+      const isP = e.code === 'KeyP' || key === 'p';
+      const isN = e.code === 'KeyN' || key === 'n';
+      const isB = e.code === 'KeyB' || key === 'b';
+
+      if (isP && !e.shiftKey) {
         e.preventDefault();
         if (shouldRunAction('create')) void createPin();
-      } else if (e.code === 'KeyP' && e.shiftKey) {
+      } else if (isP && e.shiftKey) {
         e.preventDefault();
         if (shouldRunAction('toggle')) pill.toggle();
-      } else if (e.code === 'KeyN' && !e.shiftKey) {
+      } else if (isN && !e.shiftKey) {
         e.preventDefault();
         if (shouldRunAction('next')) nextPin();
-      } else if (e.code === 'KeyB' && e.shiftKey) {
+      } else if (isB && e.shiftKey) {
         e.preventDefault();
         if (shouldRunAction('back')) jumpBack();
       }

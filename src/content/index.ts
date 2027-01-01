@@ -21,7 +21,16 @@ import { DisableModal } from './ui/disable-modal';
 
 const HOST_ID = 'pin-it-root';
 
+function isContextValid(): boolean {
+  try {
+    return typeof chrome !== 'undefined' && Boolean(chrome.runtime?.id);
+  } catch {
+    return false;
+  }
+}
+
 function initPinItContent(): void {
+  if (!isContextValid()) return;
   if (document.getElementById(HOST_ID)) return;
 
   const storage = new PinStorageService();
@@ -59,15 +68,36 @@ function initPinItContent(): void {
 
   (document.documentElement || document.body).appendChild(host);
 
+  let urlCheckTimer: number | null = null;
+  let tornDown = false;
+
+  const teardownIfInvalid = (): boolean => {
+    if (tornDown) return true;
+    if (!isContextValid()) {
+      tornDown = true;
+      if (urlCheckTimer !== null) {
+        window.clearInterval(urlCheckTimer);
+        urlCheckTimer = null;
+      }
+      return true;
+    }
+    return false;
+  };
+
   const syncBadge = () => {
+    if (teardownIfInvalid()) return;
     try {
-      void chrome.runtime.sendMessage({
-        type: 'PINS_UPDATED',
-        count: pins.length,
-        url: currentUrl,
-      } satisfies ExtensionMessage);
+      void chrome.runtime
+        .sendMessage({
+          type: 'PINS_UPDATED',
+          count: pins.length,
+          url: currentUrl,
+        } satisfies ExtensionMessage)
+        .catch(() => {
+          teardownIfInvalid();
+        });
     } catch {
-      // Extension context may be invalidated during reload
+      teardownIfInvalid();
     }
   };
 
@@ -145,44 +175,64 @@ function initPinItContent(): void {
   };
 
   const createPin = async () => {
-    const captured = captureCurrentPin(document, window);
-    const created = await storage.addPin({
-      rawUrl: window.location.href,
-      title: document.title,
-      label: captured.label,
-      kind: captured.kind,
-      anchor: captured.anchor,
-    });
-    pins = [...pins, created];
-    cycleIndex = pins.length - 1;
-    renderAll();
+    if (teardownIfInvalid()) return;
+    try {
+      const captured = captureCurrentPin(document, window);
+      const created = await storage.addPin({
+        rawUrl: window.location.href,
+        title: document.title,
+        label: captured.label,
+        kind: captured.kind,
+        anchor: captured.anchor,
+      });
+      pins = [...pins, created];
+      cycleIndex = pins.length - 1;
+      renderAll();
 
-    // Brief visual confirmation pulse on the pinned element
-    const resolved = resolvePinTarget(created);
-    badges.flashHighlight(resolved.element);
+      // Brief visual confirmation pulse on the pinned element
+      const resolved = resolvePinTarget(created);
+      badges.flashHighlight(resolved.element);
+    } catch {
+      teardownIfInvalid();
+    }
   };
 
   const renamePin = async (pinId: string, newLabel: string) => {
-    const updated = await storage.renamePin(window.location.href, pinId, newLabel);
-    if (!updated) return;
-    pins = pins.map((p) => (p.id === pinId ? updated : p));
-    renderAll();
+    if (teardownIfInvalid()) return;
+    try {
+      const updated = await storage.renamePin(window.location.href, pinId, newLabel);
+      if (!updated) return;
+      pins = pins.map((p) => (p.id === pinId ? updated : p));
+      renderAll();
+    } catch {
+      teardownIfInvalid();
+    }
   };
 
   const deletePin = async (pinId: string) => {
-    const removed = await storage.deletePin(window.location.href, pinId);
-    if (!removed) return;
-    pins = pins.filter((p) => p.id !== pinId);
-    cycleIndex = -1;
-    renderAll();
+    if (teardownIfInvalid()) return;
+    try {
+      const removed = await storage.deletePin(window.location.href, pinId);
+      if (!removed) return;
+      pins = pins.filter((p) => p.id !== pinId);
+      cycleIndex = -1;
+      renderAll();
+    } catch {
+      teardownIfInvalid();
+    }
   };
 
   const clearPage = async () => {
-    await storage.clearPage(window.location.href);
-    pins = [];
-    cycleIndex = -1;
-    returnStack.clear();
-    renderAll();
+    if (teardownIfInvalid()) return;
+    try {
+      await storage.clearPage(window.location.href);
+      pins = [];
+      cycleIndex = -1;
+      returnStack.clear();
+      renderAll();
+    } catch {
+      teardownIfInvalid();
+    }
   };
 
   const ticks = new ScrollbarTicks(layer, { onJump: (pin) => jumpToPin(pin, true) });
@@ -205,34 +255,47 @@ function initPinItContent(): void {
 
   const disableModal = new DisableModal(layer, {
     onDisableSite: () => {
-      void settingsService.disableForSite(window.location.href).then(() => {
-        isDisabled = true;
-        renderAll();
-      });
+      if (teardownIfInvalid()) return;
+      void settingsService
+        .disableForSite(window.location.href)
+        .then(() => {
+          isDisabled = true;
+          renderAll();
+        })
+        .catch(() => teardownIfInvalid());
     },
     onDisableAll: () => {
-      void settingsService.disableAll().then(() => {
-        isDisabled = true;
-        renderAll();
-      });
+      if (teardownIfInvalid()) return;
+      void settingsService
+        .disableAll()
+        .then(() => {
+          isDisabled = true;
+          renderAll();
+        })
+        .catch(() => teardownIfInvalid());
     },
   });
 
   const loadPins = async () => {
-    currentUrl = window.location.href;
-    currentNormalizedUrl = normalizeUrl(currentUrl);
-    isDisabled = await settingsService.isDisabledForUrl(currentUrl);
-    pins = await storage.getPagePins(currentUrl);
-    renderAll();
+    if (teardownIfInvalid()) return;
+    try {
+      currentUrl = window.location.href;
+      currentNormalizedUrl = normalizeUrl(currentUrl);
+      isDisabled = await settingsService.isDisabledForUrl(currentUrl);
+      pins = await storage.getPagePins(currentUrl);
+      renderAll();
 
-    if (isDisabled) return;
+      if (isDisabled) return;
 
-    const pendingPinId = await consumePendingJump(currentUrl);
-    if (pendingPinId) {
-      const target = pins.find((p) => p.id === pendingPinId);
-      if (target) {
-        window.setTimeout(() => jumpToPin(target, false), 150);
+      const pendingPinId = await consumePendingJump(currentUrl);
+      if (pendingPinId) {
+        const target = pins.find((p) => p.id === pendingPinId);
+        if (target) {
+          window.setTimeout(() => jumpToPin(target, false), 150);
+        }
       }
+    } catch {
+      teardownIfInvalid();
     }
   };
 
@@ -315,18 +378,24 @@ function initPinItContent(): void {
 
   // Sync changes from popup or other tabs
   chrome.storage.onChanged.addListener((changes, areaName) => {
-    if (areaName !== 'local') return;
+    if (teardownIfInvalid() || areaName !== 'local') return;
     if (changes[SETTINGS_KEY]) {
-      void settingsService.isDisabledForUrl(window.location.href).then((disabled) => {
-        isDisabled = disabled;
-        renderAll();
-      });
+      void settingsService
+        .isDisabledForUrl(window.location.href)
+        .then((disabled) => {
+          isDisabled = disabled;
+          renderAll();
+        })
+        .catch(() => teardownIfInvalid());
     }
     if (changes[STORAGE_KEY]) {
-      void storage.getPagePins(window.location.href).then((nextPins) => {
-        pins = nextPins;
-        renderAll();
-      });
+      void storage
+        .getPagePins(window.location.href)
+        .then((nextPins) => {
+          pins = nextPins;
+          renderAll();
+        })
+        .catch(() => teardownIfInvalid());
     }
   });
 
@@ -397,6 +466,7 @@ function initPinItContent(): void {
 
   // Handle SPA route changes
   const checkUrlChange = () => {
+    if (teardownIfInvalid()) return;
     const nextNorm = normalizeUrl(window.location.href);
     if (nextNorm !== currentNormalizedUrl) {
       returnStack.clear();
@@ -407,7 +477,7 @@ function initPinItContent(): void {
 
   window.addEventListener('popstate', checkUrlChange);
   window.addEventListener('hashchange', checkUrlChange);
-  window.setInterval(checkUrlChange, 1000);
+  urlCheckTimer = window.setInterval(checkUrlChange, 1000);
 }
 
 initPinItContent();

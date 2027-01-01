@@ -1,23 +1,32 @@
 import type { ReturnEntry } from '../shared/types';
 
+export interface StackEntry extends ReturnEntry {
+  container?: HTMLElement | null;
+}
+
 export class ReturnStack {
-  private readonly entries: ReturnEntry[] = [];
+  private readonly entries: StackEntry[] = [];
 
   constructor(
     private readonly maxDepth = 20,
     private readonly duplicateThresholdPx = 80,
   ) {}
 
-  push(scrollY: number, label?: string): boolean {
+  push(scrollY: number, label?: string, container: HTMLElement | null = null): boolean {
     const safeY = Math.max(0, Math.round(scrollY));
     const top = this.entries[this.entries.length - 1];
-    if (top && Math.abs(top.scrollY - safeY) < this.duplicateThresholdPx) {
+    if (
+      top &&
+      top.container === container &&
+      Math.abs(top.scrollY - safeY) < this.duplicateThresholdPx
+    ) {
       return false;
     }
 
     this.entries.push({
       scrollY: safeY,
       label,
+      container,
       timestamp: Date.now(),
     });
 
@@ -27,11 +36,11 @@ export class ReturnStack {
     return true;
   }
 
-  pop(): ReturnEntry | null {
+  pop(): StackEntry | null {
     return this.entries.pop() ?? null;
   }
 
-  peek(): ReturnEntry | null {
+  peek(): StackEntry | null {
     return this.entries[this.entries.length - 1] ?? null;
   }
 

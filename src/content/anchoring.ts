@@ -36,22 +36,102 @@ export function truncate(text: string, maxLen: number): string {
   return `${clean.slice(0, maxLen - 1).trimEnd()}…`;
 }
 
-export function getMaxScrollY(doc: Document = document, win: Window = window): number {
+function isScrollableElement(el: HTMLElement, win: Window): boolean {
+  if (el.id === HOST_ID) return false;
+  if (el.scrollHeight <= el.clientHeight + 8) return false;
+  try {
+    const style = win.getComputedStyle(el);
+    const overflowY = style.overflowY;
+    return overflowY === 'auto' || overflowY === 'scroll' || overflowY === 'overlay';
+  } catch {
+    return false;
+  }
+}
+
+export function getScrollContainerForElement(
+  el: Element | null,
+  doc: Document = document,
+  win: Window = window,
+): HTMLElement | null {
+  let current: Element | null = el?.parentElement ?? null;
+  while (current && current !== doc.body && current !== doc.documentElement) {
+    if (current instanceof HTMLElement && isScrollableElement(current, win)) {
+      return current;
+    }
+    current = current.parentElement;
+  }
+  return null;
+}
+
+export function findPrimaryScrollContainer(
+  doc: Document = document,
+  win: Window = window,
+): HTMLElement | null {
+  const docScrollHeight = Math.max(
+    doc.documentElement?.scrollHeight ?? 0,
+    doc.body?.scrollHeight ?? 0,
+  );
+  // Standard document scrolling works — prefer window
+  if (docScrollHeight > win.innerHeight + 24) {
+    return null;
+  }
+
+  // SPA layout (Gemini, Claude, ChatGPT, Notion, etc.) — pick the largest visible scrollable container
+  let best: HTMLElement | null = null;
+  let bestArea = 0;
+  const all = doc.querySelectorAll('main, section, div, infinite-scroller');
+  for (let i = 0; i < all.length; i += 1) {
+    const el = all[i];
+    if (!(el instanceof HTMLElement)) continue;
+    if (!isScrollableElement(el, win)) continue;
+    const rect = el.getBoundingClientRect();
+    if (rect.width < 200 || rect.height < 200) continue;
+    const area = rect.width * rect.height;
+    if (area > bestArea) {
+      bestArea = area;
+      best = el;
+    }
+  }
+  return best;
+}
+
+export function getScrollMetrics(
+  container: HTMLElement | null,
+  doc: Document = document,
+  win: Window = window,
+): { scrollY: number; maxScrollY: number; viewportHeight: number } {
+  if (container && container.isConnected) {
+    const maxScrollY = Math.max(0, container.scrollHeight - container.clientHeight);
+    return {
+      scrollY: Math.max(0, Math.round(container.scrollTop)),
+      maxScrollY,
+      viewportHeight: container.clientHeight,
+    };
+  }
   const scrollHeight = Math.max(
     doc.documentElement?.scrollHeight ?? 0,
     doc.body?.scrollHeight ?? 0,
   );
-  return Math.max(0, scrollHeight - win.innerHeight);
+  return {
+    scrollY: Math.max(0, Math.round(win.scrollY)),
+    maxScrollY: Math.max(0, scrollHeight - win.innerHeight),
+    viewportHeight: win.innerHeight,
+  };
+}
+
+export function getMaxScrollY(doc: Document = document, win: Window = window): number {
+  return getScrollMetrics(null, doc, win).maxScrollY;
 }
 
 export function computeScrollRatio(
   scrollY: number,
   doc: Document = document,
   win: Window = window,
+  container: HTMLElement | null = null,
 ): number {
-  const maxY = getMaxScrollY(doc, win);
-  if (maxY <= 0) return 0;
-  return Math.min(1, Math.max(0, scrollY / maxY));
+  const { maxScrollY } = getScrollMetrics(container, doc, win);
+  if (maxScrollY <= 0) return 0;
+  return Math.min(1, Math.max(0, scrollY / maxScrollY));
 }
 
 function escapeCssId(id: string): string {
@@ -187,15 +267,17 @@ export function captureCurrentPin(
   doc: Document = document,
   win: Window = window,
 ): CapturedPinTarget {
-  const scrollY = Math.max(0, Math.round(win.scrollY));
-  const scrollRatio = computeScrollRatio(scrollY, doc, win);
-
   // 1. Prefer selected text if user highlighted a passage
   const selection = win.getSelection?.();
   const selectedText = normalizeText(selection?.toString() ?? '');
   if (selection && selectedText.length >= 2) {
     const anchorNode = selection.anchorNode;
     const targetEl = findNearestBlockElement(anchorNode);
+    const container =
+      getScrollContainerForElement(targetEl, doc, win) ??
+      findPrimaryScrollContainer(doc, win);
+    const { scrollY } = getScrollMetrics(container, doc, win);
+    const scrollRatio = computeScrollRatio(scrollY, doc, win, container);
     return {
       kind: 'selection',
       label: truncate(selectedText, 64),
@@ -210,6 +292,11 @@ export function captureCurrentPin(
 
   // 2. Otherwise capture element near top third of viewport
   const targetEl = findViewportTarget(doc, win);
+  const container =
+    getScrollContainerForElement(targetEl, doc, win) ??
+    findPrimaryScrollContainer(doc, win);
+  const { scrollY } = getScrollMetrics(container, doc, win);
+  const scrollRatio = computeScrollRatio(scrollY, doc, win, container);
   const elText = normalizeText(targetEl?.textContent ?? '');
   const headingLabel = findHeadingLabel(targetEl);
   const label = headingLabel || truncate(elText, 64) || 'Pinned spot';
@@ -228,6 +315,7 @@ export function captureCurrentPin(
 
 export interface ResolvedPinTarget {
   element: Element | null;
+  scrollContainer: HTMLElement | null;
   scrollY: number;
   strategy: 'selector' | 'text' | 'ratio' | 'scrollY';
 }
@@ -237,14 +325,24 @@ export function resolvePinTarget(
   doc: Document = document,
   win: Window = window,
 ): ResolvedPinTarget {
-  const maxY = getMaxScrollY(doc, win);
   const quote = normalizeText(pin.anchor.textQuote);
   const quotePrefix = quote.slice(0, 40).toLowerCase();
 
-  const getElementTop = (el: Element): number => {
+  const resolveForElement = (el: Element, strategy: 'selector' | 'text'): ResolvedPinTarget => {
+    const container = getScrollContainerForElement(el, doc, win);
+    const { scrollY: currentY, maxScrollY, viewportHeight } = getScrollMetrics(container, doc, win);
     const rect = el.getBoundingClientRect();
-    const rawTop = rect.top + win.scrollY - Math.round(win.innerHeight * 0.2);
-    return Math.min(maxY, Math.max(0, Math.round(rawTop)));
+    let offsetInView = rect.top;
+    if (container && container.isConnected) {
+      offsetInView = rect.top - container.getBoundingClientRect().top;
+    }
+    const rawTop = currentY + offsetInView - Math.round(viewportHeight * 0.2);
+    return {
+      element: el,
+      scrollContainer: container,
+      scrollY: Math.min(maxScrollY, Math.max(0, Math.round(rawTop))),
+      strategy,
+    };
   };
 
   // Strategy 1: CSS selector + text validation
@@ -254,11 +352,7 @@ export function resolvePinTarget(
       if (candidate && !isInsidePinItHost(candidate)) {
         const candidateText = normalizeText(candidate.textContent ?? '').toLowerCase();
         if (!quotePrefix || candidateText.includes(quotePrefix)) {
-          return {
-            element: candidate,
-            scrollY: getElementTop(candidate),
-            strategy: 'selector',
-          };
+          return resolveForElement(candidate, 'selector');
         }
       }
     } catch {
@@ -272,17 +366,12 @@ export function resolvePinTarget(
     let prefixMatch: Element | null = null;
     for (const el of elements) {
       if (isInsidePinItHost(el)) continue;
-      // Avoid matching huge wrapper containers if a child element matches
       const text = normalizeText(el.textContent ?? '');
       if (!text) continue;
       const lower = text.toLowerCase();
       if (quote && lower.includes(quote.toLowerCase())) {
         if (el.children.length === 0 || text.length <= quote.length * 3) {
-          return {
-            element: el,
-            scrollY: getElementTop(el),
-            strategy: 'text',
-          };
+          return resolveForElement(el, 'text');
         }
         prefixMatch = prefixMatch ?? el;
       } else if (!prefixMatch && lower.includes(quotePrefix)) {
@@ -290,20 +379,19 @@ export function resolvePinTarget(
       }
     }
     if (prefixMatch) {
-      return {
-        element: prefixMatch,
-        scrollY: getElementTop(prefixMatch),
-        strategy: 'text',
-      };
+      return resolveForElement(prefixMatch, 'text');
     }
   }
 
-  // Strategy 3: Scroll ratio fallback
-  if (maxY > 0 && Number.isFinite(pin.anchor.scrollRatio)) {
+  // Strategy 3: Scroll ratio fallback (against primary scroll container if SPA)
+  const fallbackContainer = findPrimaryScrollContainer(doc, win);
+  const { maxScrollY } = getScrollMetrics(fallbackContainer, doc, win);
+  if (maxScrollY > 0 && Number.isFinite(pin.anchor.scrollRatio)) {
     const clampedRatio = Math.min(1, Math.max(0, pin.anchor.scrollRatio));
     return {
       element: null,
-      scrollY: Math.round(clampedRatio * maxY),
+      scrollContainer: fallbackContainer,
+      scrollY: Math.round(clampedRatio * maxScrollY),
       strategy: 'ratio',
     };
   }
@@ -311,7 +399,8 @@ export function resolvePinTarget(
   // Strategy 4: Raw scrollY clamp
   return {
     element: null,
-    scrollY: Math.min(maxY, Math.max(0, Math.round(pin.anchor.scrollY))),
+    scrollContainer: fallbackContainer,
+    scrollY: Math.min(maxScrollY, Math.max(0, Math.round(pin.anchor.scrollY))),
     strategy: 'scrollY',
   };
 }

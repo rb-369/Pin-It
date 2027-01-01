@@ -14,6 +14,7 @@ interface TrackedBadge {
 
 export class InlineBadges {
   private readonly layer: HTMLDivElement;
+  private readonly underlineLayer: HTMLDivElement;
   private tracked: TrackedBadge[] = [];
   private rafId: number | null = null;
 
@@ -23,11 +24,15 @@ export class InlineBadges {
   ) {
     this.layer = document.createElement('div');
     this.layer.className = 'badge-layer';
+    this.underlineLayer = document.createElement('div');
+    this.underlineLayer.className = 'badge-layer';
+    container.appendChild(this.underlineLayer);
     container.appendChild(this.layer);
   }
 
   render(pins: Pin[]): void {
     this.layer.innerHTML = '';
+    this.underlineLayer.innerHTML = '';
     this.tracked = [];
 
     pins.forEach((pin, idx) => {
@@ -64,28 +69,29 @@ export class InlineBadges {
     });
   }
 
-  private getAnchorRect(item: TrackedBadge): DOMRect {
+  private getSelectionRange(item: TrackedBadge): Range | null {
     if (item.pin.kind === 'selection' && item.pin.anchor.textQuote) {
-      const range = findTextRangeInElement(item.element, item.pin.anchor.textQuote);
-      if (range) {
-        const rangeRect = range.getBoundingClientRect();
-        if (rangeRect.width > 0 || rangeRect.height > 0) {
-          return rangeRect;
-        }
-      }
+      return findTextRangeInElement(item.element, item.pin.anchor.textQuote);
     }
-    return item.element.getBoundingClientRect();
+    return null;
   }
 
   private updatePositions(): void {
     const vh = window.innerHeight;
+    this.underlineLayer.innerHTML = '';
+
     for (const item of this.tracked) {
       if (!item.element.isConnected) {
         item.badge.style.display = 'none';
         continue;
       }
 
-      const rect = this.getAnchorRect(item);
+      const blockRect = item.element.getBoundingClientRect();
+      const selRange = this.getSelectionRange(item);
+      const selRect = selRange ? selRange.getBoundingClientRect() : null;
+      const lineRect =
+        selRect && (selRect.width > 0 || selRect.height > 0) ? selRect : blockRect;
+
       const containerRect =
         item.scrollContainer && item.scrollContainer.isConnected
           ? item.scrollContainer.getBoundingClientRect()
@@ -93,21 +99,39 @@ export class InlineBadges {
 
       const minTop = containerRect ? containerRect.top - 12 : -20;
       const maxTop = containerRect ? containerRect.bottom + 12 : vh + 20;
-      const outOfView = rect.bottom < minTop || rect.top > maxTop || rect.width === 0;
+      const outOfView = lineRect.bottom < minTop || lineRect.top > maxTop || lineRect.width === 0;
       if (outOfView) {
         item.badge.style.display = 'none';
         continue;
       }
 
-      const minLeft = containerRect ? Math.max(8, Math.round(containerRect.left + 4)) : 8;
-      const left = Math.max(minLeft, Math.round(rect.left - 24));
+      // Place badge in the LEFT MARGIN of the block (never covering text inside a sentence),
+      // aligned vertically to the pinned word's line!
+      const gutterX = blockRect.left - 28;
+      const minLeft = containerRect ? Math.max(6, Math.round(containerRect.left + 4)) : 6;
+      const left = Math.max(minLeft, Math.round(gutterX));
       const top = Math.max(
         containerRect ? Math.round(containerRect.top + 4) : 6,
-        Math.round(rect.top),
+        Math.round(lineRect.top + (lineRect.height - 18) / 2),
       );
       item.badge.style.display = 'inline-flex';
       item.badge.style.left = `${left}px`;
       item.badge.style.top = `${top}px`;
+
+      // Draw a subtle persistent amber underline under the exact pinned word/phrase
+      if (selRange) {
+        const rects = Array.from(selRange.getClientRects()).filter(
+          (r) => r.width > 0 && r.height > 0 && r.bottom >= minTop && r.top <= maxTop,
+        );
+        for (const r of rects) {
+          const bar = document.createElement('div');
+          bar.className = 'pin-underline';
+          bar.style.left = `${Math.max(0, Math.round(r.left))}px`;
+          bar.style.top = `${Math.round(r.bottom - 1)}px`;
+          bar.style.width = `${Math.round(r.width)}px`;
+          this.underlineLayer.appendChild(bar);
+        }
+      }
     }
   }
 

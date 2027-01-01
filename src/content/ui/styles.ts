@@ -90,25 +90,37 @@ export const SHADOW_STYLES = /* css */ `
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
   border-radius: 50%;
   background: var(--pin-accent);
   border: 1.5px solid #18181b;
   color: #18181b;
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
-  box-shadow: 0 2px 10px rgba(245, 158, 11, 0.45), 0 1px 3px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 2px 8px rgba(245, 158, 11, 0.4), 0 1px 2px rgba(0, 0, 0, 0.35);
   pointer-events: auto;
   cursor: pointer;
   z-index: 2147483641;
+  transform: translateY(-1px);
   transition: transform 140ms ease, background 140ms ease;
 }
 
 .inline-badge:hover {
-  transform: scale(1.16);
+  transform: translateY(-1px) scale(1.14);
   background: var(--pin-accent-hover);
+}
+
+/* Subtle persistent underline under the exact pinned word/phrase (never covers text) */
+.pin-underline {
+  position: fixed;
+  height: 2px;
+  border-radius: 2px;
+  background: rgba(245, 158, 11, 0.85);
+  box-shadow: 0 0 6px rgba(245, 158, 11, 0.45);
+  pointer-events: none;
+  z-index: 2147483640;
 }
 
 /* Highlight pulse on jump */

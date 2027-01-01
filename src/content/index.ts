@@ -10,7 +10,12 @@ import {
   consumePendingJump,
 } from '../shared/storage';
 import { getHostname, normalizeUrl } from '../shared/url';
-import { captureCurrentPin, normalizeText, resolvePinTarget } from './anchoring';
+import {
+  captureCurrentPin,
+  getScrollMetrics,
+  normalizeText,
+  resolvePinTarget,
+} from './anchoring';
 import { ReturnStack } from './return-stack';
 import { SHADOW_STYLES } from './ui/styles';
 import { FloatingPill } from './ui/pill';
@@ -146,26 +151,42 @@ function initPinItContent(): void {
     }
   };
 
-  const jumpToPin = (pin: Pin, pushReturn = true) => {
-    if (pushReturn) {
-      returnStack.push(window.scrollY);
+  const scrollContainerTo = (container: HTMLElement | null, top: number) => {
+    if (container && container.isConnected) {
+      container.scrollTo({ top, behavior: 'smooth' });
+    } else {
+      window.scrollTo({ top, behavior: 'smooth' });
     }
+  };
+
+  const jumpToPin = (pin: Pin, pushReturn = true) => {
     const resolved = resolvePinTarget(pin);
-    window.scrollTo({ top: resolved.scrollY, behavior: 'smooth' });
+    if (pushReturn) {
+      const { scrollY } = getScrollMetrics(resolved.scrollContainer);
+      returnStack.push(scrollY, undefined, resolved.scrollContainer);
+    }
+
+    if (resolved.scrollContainer && resolved.scrollContainer.isConnected) {
+      resolved.scrollContainer.scrollTo({ top: resolved.scrollY, behavior: 'smooth' });
+    } else if (resolved.element && resolved.element.isConnected) {
+      resolved.element.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    } else {
+      window.scrollTo({ top: resolved.scrollY, behavior: 'smooth' });
+    }
 
     pill.update(pins, returnStack.size > 0);
     window.setTimeout(() => {
       badges.schedulePositionUpdate();
       badges.flashHighlight(resolved.element);
-    }, 320);
+    }, 350);
   };
 
   const jumpBack = () => {
     const entry = returnStack.pop();
     if (!entry) return;
-    window.scrollTo({ top: entry.scrollY, behavior: 'smooth' });
+    scrollContainerTo(entry.container ?? null, entry.scrollY);
     pill.update(pins, returnStack.size > 0);
-    window.setTimeout(() => badges.schedulePositionUpdate(), 320);
+    window.setTimeout(() => badges.schedulePositionUpdate(), 350);
   };
 
   const nextPin = () => {
@@ -302,15 +323,13 @@ function initPinItContent(): void {
   // Initial load
   void loadPins();
 
-  // Keep inline badges aligned on scroll/resize and hide selection bar while scrolling
-  window.addEventListener(
-    'scroll',
-    () => {
-      badges.schedulePositionUpdate();
-      if (selectionBar.isVisible()) selectionBar.hide();
-    },
-    { passive: true },
-  );
+  // Capture-phase scroll catches inner scrollable containers (Gemini, Claude, ChatGPT, Notion, etc.)
+  const onAnyScroll = () => {
+    badges.schedulePositionUpdate();
+    if (selectionBar.isVisible()) selectionBar.hide();
+  };
+  document.addEventListener('scroll', onAnyScroll, { capture: true, passive: true });
+  window.addEventListener('scroll', onAnyScroll, { passive: true });
   window.addEventListener(
     'resize',
     () => {

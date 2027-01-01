@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { buildCssSelector, resolvePinTarget, truncate } from '../src/content/anchoring';
+import {
+  buildCssSelector,
+  findTextRangeInElement,
+  resolvePinTarget,
+  truncate,
+} from '../src/content/anchoring';
 import type { Pin } from '../src/shared/types';
 
 function makePin(partial: Partial<Pin['anchor']>): Pin {
@@ -61,5 +66,13 @@ describe('anchoring helpers', () => {
       window,
     );
     expect(['ratio', 'scrollY']).toContain(resolved.strategy);
+  });
+
+  it('finds exact word range across inline child elements', () => {
+    document.body.innerHTML = `<p id="p">Read this <strong>exact pinned</strong> phrase carefully.</p>`;
+    const root = document.getElementById('p')!;
+    const range = findTextRangeInElement(root, 'exact pinned', document);
+    expect(range).not.toBeNull();
+    expect(range?.toString()).toBe('exact pinned');
   });
 });

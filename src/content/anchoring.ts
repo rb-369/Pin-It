@@ -404,3 +404,96 @@ export function resolvePinTarget(
     strategy: 'scrollY',
   };
 }
+
+/**
+ * Find a DOM Range for the exact pinned word/phrase inside an element.
+ * Handles matches spanning multiple inline text nodes cleanly.
+ */
+export function findTextRangeInElement(
+  root: Element,
+  rawQuote: string,
+  doc: Document = document,
+): Range | null {
+  const quote = normalizeText(rawQuote).replace(/…$/, '').trim();
+  if (!quote || quote.length < 2) return null;
+
+  const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const nodes: Array<{ node: Text; start: number; end: number }> = [];
+  let combined = '';
+  let current = walker.nextNode();
+  while (current) {
+    const textNode = current as Text;
+    const text = textNode.nodeValue ?? '';
+    if (text.length > 0) {
+      const start = combined.length;
+      combined += text;
+      nodes.push({ node: textNode, start, end: combined.length });
+    }
+    current = walker.nextNode();
+  }
+
+  if (!combined) return null;
+
+  const lowerCombined = combined.toLowerCase();
+  const candidates = [quote.toLowerCase(), quote.slice(0, 40).toLowerCase()];
+  let matchIdx = -1;
+  let matchLen = 0;
+
+  for (const needle of candidates) {
+    if (needle.length < 2) continue;
+    const idx = lowerCombined.indexOf(needle);
+    if (idx !== -1) {
+      matchIdx = idx;
+      matchLen = needle.length;
+      break;
+    }
+  }
+
+  // Fallback: whitespace-flexible regex for multi-line / collapsed text
+  if (matchIdx === -1) {
+    const escaped = quote
+      .slice(0, 60)
+      .replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      .replace(/\s+/g, '\\s+');
+    try {
+      const match = new RegExp(escaped, 'i').exec(combined);
+      if (match) {
+        matchIdx = match.index;
+        matchLen = match[0].length;
+      }
+    } catch {
+      return null;
+    }
+  }
+
+  if (matchIdx === -1 || matchLen <= 0) return null;
+  const matchEnd = matchIdx + matchLen;
+
+  let startNode: Text | null = null;
+  let startOffset = 0;
+  let endNode: Text | null = null;
+  let endOffset = 0;
+
+  for (const entry of nodes) {
+    if (!startNode && matchIdx >= entry.start && matchIdx < entry.end) {
+      startNode = entry.node;
+      startOffset = matchIdx - entry.start;
+    }
+    if (matchEnd > entry.start && matchEnd <= entry.end) {
+      endNode = entry.node;
+      endOffset = matchEnd - entry.start;
+      break;
+    }
+  }
+
+  if (!startNode || !endNode) return null;
+
+  try {
+    const range = doc.createRange();
+    range.setStart(startNode, startOffset);
+    range.setEnd(endNode, endOffset);
+    return range;
+  } catch {
+    return null;
+  }
+}

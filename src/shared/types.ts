@@ -1,6 +1,7 @@
 export interface PinAnchor {
   selector: string | null;
   textQuote: string;
+  context?: string; // Surrounding text from parent block to disambiguate duplicate words
   scrollY: number;
   scrollRatio: number;
 }

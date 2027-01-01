@@ -148,7 +148,7 @@ export function buildCssSelector(el: Element | null, doc: Document = document): 
   let current: Element | null = el;
   let depth = 0;
 
-  while (current && current !== doc.body && current !== doc.documentElement && depth < 6) {
+  while (current && current !== doc.body && current !== doc.documentElement && depth < 14) {
     if (current.id) {
       const candidate = `#${escapeCssId(current.id)}`;
       try {
@@ -173,6 +173,16 @@ export function buildCssSelector(el: Element | null, doc: Document = document): 
     );
     const index = sameTagSiblings.indexOf(current) + 1;
     segments.unshift(sameTagSiblings.length > 1 ? `${tag}:nth-of-type(${index})` : tag);
+
+    // Stop as soon as the partial path uniquely identifies the target element
+    const partial = segments.join(' > ');
+    try {
+      if (doc.querySelectorAll(partial).length === 1) {
+        return partial;
+      }
+    } catch {
+      // Continue walking up
+    }
 
     current = parent;
     depth += 1;
@@ -278,12 +288,14 @@ export function captureCurrentPin(
       findPrimaryScrollContainer(doc, win);
     const { scrollY } = getScrollMetrics(container, doc, win);
     const scrollRatio = computeScrollRatio(scrollY, doc, win, container);
+    const blockContext = targetEl ? truncate(targetEl.textContent ?? '', 200) : undefined;
     return {
       kind: 'selection',
       label: truncate(selectedText, 64),
       anchor: {
         selector: buildCssSelector(targetEl, doc),
         textQuote: truncate(selectedText, 160),
+        context: blockContext,
         scrollY,
         scrollRatio,
       },
@@ -357,48 +369,75 @@ export function resolvePinTarget(
     };
   };
 
-  // Strategy 1: CSS selector + text validation
+  const contextPrefix = normalizeText(pin.anchor.context ?? '').slice(0, 48).toLowerCase();
+
+  // Strategy 1: CSS selector + text/context validation (only if selector is unique or matches context)
   if (pin.anchor.selector) {
     try {
-      const candidate = doc.querySelector(pin.anchor.selector);
-      if (candidate && !isInsidePinItHost(candidate)) {
+      const matches = Array.from(doc.querySelectorAll(pin.anchor.selector)).filter(
+        (el) => !isInsidePinItHost(el),
+      );
+      let bestMatch: Element | null = null;
+      let bestDist = Infinity;
+
+      for (const candidate of matches) {
         const candidateText = normalizeText(candidate.textContent ?? '').toLowerCase();
-        if (!quotePrefix || candidateText.includes(quotePrefix)) {
-          return resolveForElement(candidate, 'selector');
+        if (quotePrefix && !candidateText.includes(quotePrefix)) continue;
+        if (contextPrefix && matches.length > 1 && !candidateText.includes(contextPrefix)) continue;
+        const resolved = resolveForElement(candidate, 'selector');
+        const dist = Math.abs(resolved.scrollY - pin.anchor.scrollY);
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestMatch = candidate;
         }
+      }
+
+      if (bestMatch) {
+        return resolveForElement(bestMatch, 'selector');
       }
     } catch {
       // Invalid selector; proceed to fallback
     }
   }
 
-  // Strategy 2: Text quote search across block elements (prefer deepest/smallest matching element)
+  // Strategy 2: Text quote search across block elements (prefer context match, deepest element, then closest to saved scrollY)
   if (quotePrefix.length >= 4) {
     const elements = Array.from(doc.querySelectorAll(QUERY_BLOCK_SELECTOR));
-    let bestExact: Element | null = null;
-    let bestExactLen = Infinity;
-    let bestPrefix: Element | null = null;
-    let bestPrefixLen = Infinity;
+    let bestEl: Element | null = null;
+    let bestScore = -1;
+    let bestDist = Infinity;
+    let bestLen = Infinity;
 
     for (const el of elements) {
       if (isInsidePinItHost(el)) continue;
       const text = normalizeText(el.textContent ?? '');
       if (!text) continue;
       const lower = text.toLowerCase();
-      if (quote && lower.includes(quote.toLowerCase())) {
-        if (text.length < bestExactLen) {
-          bestExact = el;
-          bestExactLen = text.length;
-        }
-      } else if (lower.includes(quotePrefix) && text.length < bestPrefixLen) {
-        bestPrefix = el;
-        bestPrefixLen = text.length;
+
+      const hasExact = Boolean(quote && lower.includes(quote.toLowerCase()));
+      const hasPrefix = hasExact || lower.includes(quotePrefix);
+      if (!hasPrefix) continue;
+
+      const hasContext = Boolean(contextPrefix && lower.includes(contextPrefix));
+      const score = (hasContext ? 4 : 0) + (hasExact ? 2 : 1);
+      const resolved = resolveForElement(el, 'text');
+      const dist = Math.abs(resolved.scrollY - pin.anchor.scrollY);
+
+      const isBetter =
+        score > bestScore ||
+        (score === bestScore && dist + 40 < bestDist) ||
+        (score === bestScore && Math.abs(dist - bestDist) <= 40 && text.length < bestLen);
+
+      if (isBetter) {
+        bestEl = el;
+        bestScore = score;
+        bestDist = dist;
+        bestLen = text.length;
       }
     }
 
-    const best = bestExact ?? bestPrefix;
-    if (best) {
-      return resolveForElement(best, 'text');
+    if (bestEl) {
+      return resolveForElement(bestEl, 'text');
     }
   }
 

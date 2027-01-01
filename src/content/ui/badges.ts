@@ -105,9 +105,22 @@ export class InlineBadges {
         continue;
       }
 
-      // Place badge in the LEFT MARGIN of the block (never covering text inside a sentence),
+      // Place badge in the LEFT MARGIN of the actual text block (never inside the sidebar or covering text),
       // aligned vertically to the pinned word's line!
-      const gutterX = blockRect.left - 28;
+      let anchorBlockRect = blockRect;
+      if (selRange) {
+        const startEl =
+          selRange.startContainer.nodeType === 1
+            ? (selRange.startContainer as Element)
+            : selRange.startContainer.parentElement;
+        const innerBlock = startEl?.closest('p, li, h1, h2, h3, h4, h5, h6, blockquote, pre');
+        if (innerBlock) {
+          const innerRect = innerBlock.getBoundingClientRect();
+          if (innerRect.width > 0) anchorBlockRect = innerRect;
+        }
+      }
+
+      const gutterX = anchorBlockRect.left - 28;
       const minLeft = containerRect ? Math.max(6, Math.round(containerRect.left + 4)) : 6;
       const left = Math.max(minLeft, Math.round(gutterX));
       const top = Math.max(

@@ -12,10 +12,18 @@ interface TrackedBadge {
   badge: HTMLButtonElement;
 }
 
+interface ActivePulse {
+  element: Element;
+  textQuote?: string;
+  timer: number;
+}
+
 export class InlineBadges {
   private readonly layer: HTMLDivElement;
   private readonly underlineLayer: HTMLDivElement;
+  private readonly pulseLayer: HTMLDivElement;
   private tracked: TrackedBadge[] = [];
+  private activePulse: ActivePulse | null = null;
   private rafId: number | null = null;
 
   constructor(
@@ -26,7 +34,10 @@ export class InlineBadges {
     this.layer.className = 'badge-layer';
     this.underlineLayer = document.createElement('div');
     this.underlineLayer.className = 'badge-layer';
+    this.pulseLayer = document.createElement('div');
+    this.pulseLayer.className = 'pulse-layer';
     container.appendChild(this.underlineLayer);
+    container.appendChild(this.pulseLayer);
     container.appendChild(this.layer);
   }
 
@@ -146,10 +157,43 @@ export class InlineBadges {
         }
       }
     }
+
+    this.renderPulseBoxes();
   }
 
   flashHighlight(element: Element | null, textQuote?: string): void {
-    if (!element) return;
+    this.clearPulse();
+    if (!element || !element.isConnected) return;
+
+    const timer = window.setTimeout(() => this.clearPulse(), 1850);
+    this.activePulse = { element, textQuote, timer };
+
+    // Restart fade animation cleanly on the wrapper while boxes track live scroll position
+    this.pulseLayer.classList.remove('fading');
+    void this.pulseLayer.offsetWidth;
+    this.pulseLayer.classList.add('fading');
+
+    this.renderPulseBoxes();
+  }
+
+  private clearPulse(): void {
+    if (this.activePulse) {
+      window.clearTimeout(this.activePulse.timer);
+      this.activePulse = null;
+    }
+    this.pulseLayer.classList.remove('fading');
+    this.pulseLayer.innerHTML = '';
+  }
+
+  private renderPulseBoxes(): void {
+    this.pulseLayer.innerHTML = '';
+    if (!this.activePulse) return;
+
+    const { element, textQuote } = this.activePulse;
+    if (!element.isConnected) {
+      this.clearPulse();
+      return;
+    }
 
     // Prefer highlighting the exact pinned word/phrase when available
     if (textQuote && textQuote.trim().length >= 2) {
@@ -160,7 +204,7 @@ export class InlineBadges {
         );
         if (rects.length > 0) {
           for (const r of rects) {
-            this.spawnPulse(r.left - 3, r.top - 2, r.width + 6, r.height + 4);
+            this.appendPulseBox(r.left - 3, r.top - 2, r.width + 6, r.height + 4);
           }
           return;
         }
@@ -170,18 +214,16 @@ export class InlineBadges {
     // Fallback: highlight the anchored block element
     const rect = element.getBoundingClientRect();
     if (rect.width === 0 && rect.height === 0) return;
-    this.spawnPulse(rect.left - 6, rect.top - 4, rect.width + 12, rect.height + 8);
+    this.appendPulseBox(rect.left - 6, rect.top - 4, rect.width + 12, rect.height + 8);
   }
 
-  private spawnPulse(left: number, top: number, width: number, height: number): void {
+  private appendPulseBox(left: number, top: number, width: number, height: number): void {
     const pulse = document.createElement('div');
     pulse.className = 'jump-pulse';
     pulse.style.left = `${Math.max(0, Math.round(left))}px`;
     pulse.style.top = `${Math.max(0, Math.round(top))}px`;
     pulse.style.width = `${Math.min(window.innerWidth, Math.round(width))}px`;
     pulse.style.height = `${Math.min(window.innerHeight, Math.round(height))}px`;
-
-    this.layer.appendChild(pulse);
-    window.setTimeout(() => pulse.remove(), 1850);
+    this.pulseLayer.appendChild(pulse);
   }
 }

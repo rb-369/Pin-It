@@ -123,15 +123,25 @@ export const SHADOW_STYLES = /* css */ `
   z-index: 2147483640;
 }
 
-/* Highlight pulse on jump */
+/* Highlight pulse on jump (wrapper animates fade, boxes track scroll position live) */
+.pulse-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2147483640;
+}
+
+.pulse-layer.fading {
+  animation: pin-pulse-fade 1800ms ease-out forwards;
+}
+
 .jump-pulse {
   position: fixed;
   border-radius: 4px;
-  background: rgba(245, 158, 11, 0.38);
+  background: rgba(245, 158, 11, 0.36);
   border: 1px solid rgba(245, 158, 11, 0.85);
-  box-shadow: 0 0 12px rgba(245, 158, 11, 0.35);
+  box-shadow: 0 0 10px rgba(245, 158, 11, 0.32);
   pointer-events: none;
-  animation: pin-pulse-fade 1800ms ease-out forwards;
 }
 
 @keyframes pin-pulse-fade {
@@ -139,7 +149,7 @@ export const SHADOW_STYLES = /* css */ `
     opacity: 1;
   }
   70% {
-    opacity: 0.75;
+    opacity: 0.72;
   }
   100% {
     opacity: 0;

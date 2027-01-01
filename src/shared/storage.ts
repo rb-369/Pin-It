@@ -1,15 +1,17 @@
 import {
   STORAGE_KEY,
   PENDING_JUMP_KEY,
+  SETTINGS_KEY,
   type PageRecord,
   type PendingJump,
   type Pin,
   type PinAnchor,
+  type PinItSettings,
   type PinItStorageMap,
   type PinKind,
   type StorageAdapter,
 } from './types';
-import { normalizeUrl } from './url';
+import { getHostname, normalizeUrl } from './url';
 
 export function createChromeStorageAdapter(): StorageAdapter {
   return {
@@ -157,3 +159,82 @@ export async function consumePendingJump(rawUrl: string): Promise<string | null>
   await chrome.storage.local.remove(PENDING_JUMP_KEY);
   return pending.pinId;
 }
+
+export interface SettingsAdapter {
+  get(): Promise<PinItSettings>;
+  set(settings: PinItSettings): Promise<void>;
+}
+
+const DEFAULT_SETTINGS: PinItSettings = {
+  globallyDisabled: false,
+  disabledSites: [],
+};
+
+export function createChromeSettingsAdapter(): SettingsAdapter {
+  return {
+    async get(): Promise<PinItSettings> {
+      const result = await chrome.storage.local.get(SETTINGS_KEY);
+      const raw = result[SETTINGS_KEY] as Partial<PinItSettings> | undefined;
+      return {
+        globallyDisabled: Boolean(raw?.globallyDisabled),
+        disabledSites: Array.isArray(raw?.disabledSites) ? raw.disabledSites : [],
+      };
+    },
+    async set(settings: PinItSettings): Promise<void> {
+      await chrome.storage.local.set({ [SETTINGS_KEY]: settings });
+    },
+  };
+}
+
+export class SettingsService {
+  constructor(private readonly adapter: SettingsAdapter = createChromeSettingsAdapter()) {}
+
+  async getSettings(): Promise<PinItSettings> {
+    const s = await this.adapter.get();
+    return {
+      globallyDisabled: Boolean(s.globallyDisabled),
+      disabledSites: [...new Set(s.disabledSites.map((h) => h.toLowerCase()))],
+    };
+  }
+
+  async isDisabledForUrl(rawUrl: string): Promise<boolean> {
+    const settings = await this.getSettings();
+    if (settings.globallyDisabled) return true;
+    const host = getHostname(rawUrl).toLowerCase();
+    return settings.disabledSites.includes(host);
+  }
+
+  async disableForSite(rawUrl: string): Promise<PinItSettings> {
+    const settings = await this.getSettings();
+    const host = getHostname(rawUrl).toLowerCase();
+    if (!settings.disabledSites.includes(host)) {
+      settings.disabledSites.push(host);
+    }
+    await this.adapter.set(settings);
+    return settings;
+  }
+
+  async enableForSite(rawUrl: string): Promise<PinItSettings> {
+    const settings = await this.getSettings();
+    const host = getHostname(rawUrl).toLowerCase();
+    settings.disabledSites = settings.disabledSites.filter((h) => h !== host);
+    await this.adapter.set(settings);
+    return settings;
+  }
+
+  async disableAll(): Promise<PinItSettings> {
+    const settings = await this.getSettings();
+    settings.globallyDisabled = true;
+    await this.adapter.set(settings);
+    return settings;
+  }
+
+  async enableAll(): Promise<PinItSettings> {
+    const settings = await this.getSettings();
+    settings.globallyDisabled = false;
+    await this.adapter.set(settings);
+    return settings;
+  }
+}
+
+export { DEFAULT_SETTINGS };

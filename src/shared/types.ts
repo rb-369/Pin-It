@@ -47,6 +47,12 @@ export interface StorageAdapter {
 
 export const STORAGE_KEY = 'pin_it_pages_v1';
 export const PENDING_JUMP_KEY = 'pin_it_pending_jump_v1';
+export const SETTINGS_KEY = 'pin_it_settings_v1';
+
+export interface PinItSettings {
+  globallyDisabled: boolean;
+  disabledSites: string[]; // normalized hostnames (e.g. "example.com")
+}
 
 export interface PendingJump {
   url: string;

@@ -331,12 +331,24 @@ export function resolvePinTarget(
   const resolveForElement = (el: Element, strategy: 'selector' | 'text'): ResolvedPinTarget => {
     const container = getScrollContainerForElement(el, doc, win);
     const { scrollY: currentY, maxScrollY, viewportHeight } = getScrollMetrics(container, doc, win);
-    const rect = el.getBoundingClientRect();
+
+    // For selection pins, scroll to the exact pinned text range instead of the parent block top
+    let rect = el.getBoundingClientRect();
+    if (pin.kind === 'selection' && pin.anchor.textQuote) {
+      const range = findTextRangeInElement(el, pin.anchor.textQuote, doc);
+      if (range) {
+        const rangeRect = range.getBoundingClientRect();
+        if (rangeRect.width > 0 || rangeRect.height > 0) {
+          rect = rangeRect;
+        }
+      }
+    }
+
     let offsetInView = rect.top;
     if (container && container.isConnected) {
       offsetInView = rect.top - container.getBoundingClientRect().top;
     }
-    const rawTop = currentY + offsetInView - Math.round(viewportHeight * 0.2);
+    const rawTop = currentY + offsetInView - Math.round(viewportHeight * 0.28);
     return {
       element: el,
       scrollContainer: container,
@@ -360,26 +372,33 @@ export function resolvePinTarget(
     }
   }
 
-  // Strategy 2: Text quote search across block elements
+  // Strategy 2: Text quote search across block elements (prefer deepest/smallest matching element)
   if (quotePrefix.length >= 4) {
     const elements = Array.from(doc.querySelectorAll(QUERY_BLOCK_SELECTOR));
-    let prefixMatch: Element | null = null;
+    let bestExact: Element | null = null;
+    let bestExactLen = Infinity;
+    let bestPrefix: Element | null = null;
+    let bestPrefixLen = Infinity;
+
     for (const el of elements) {
       if (isInsidePinItHost(el)) continue;
       const text = normalizeText(el.textContent ?? '');
       if (!text) continue;
       const lower = text.toLowerCase();
       if (quote && lower.includes(quote.toLowerCase())) {
-        if (el.children.length === 0 || text.length <= quote.length * 3) {
-          return resolveForElement(el, 'text');
+        if (text.length < bestExactLen) {
+          bestExact = el;
+          bestExactLen = text.length;
         }
-        prefixMatch = prefixMatch ?? el;
-      } else if (!prefixMatch && lower.includes(quotePrefix)) {
-        prefixMatch = el;
+      } else if (lower.includes(quotePrefix) && text.length < bestPrefixLen) {
+        bestPrefix = el;
+        bestPrefixLen = text.length;
       }
     }
-    if (prefixMatch) {
-      return resolveForElement(prefixMatch, 'text');
+
+    const best = bestExact ?? bestPrefix;
+    if (best) {
+      return resolveForElement(best, 'text');
     }
   }
 

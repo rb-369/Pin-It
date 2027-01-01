@@ -182,6 +182,7 @@ function initPinItContent(): void {
         pin.kind === 'selection' ? pin.anchor.textQuote : undefined,
       );
     }, 350);
+    window.setTimeout(() => badges.schedulePositionUpdate(), 700);
   };
 
   const jumpBack = () => {

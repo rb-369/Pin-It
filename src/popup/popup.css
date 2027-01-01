@@ -1,0 +1,234 @@
+:root {
+  --pin-bg: #18181b;
+  --pin-surface: #222226;
+  --pin-surface-hover: #2a2a2f;
+  --pin-border: rgba(255, 255, 255, 0.1);
+  --pin-text: #f4f4f5;
+  --pin-text-muted: #a1a1aa;
+  --pin-accent: #f59e0b;
+  --pin-accent-soft: rgba(245, 158, 11, 0.16);
+  --pin-danger: #f87171;
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  width: 340px;
+  max-height: 500px;
+  background: var(--pin-bg);
+  color: var(--pin-text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+}
+
+.app {
+  display: flex;
+  flex-direction: column;
+  max-height: 500px;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--pin-border);
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.brand-icon {
+  color: var(--pin-accent);
+}
+
+.total-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--pin-accent-soft);
+  color: var(--pin-accent);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.content {
+  flex: 1;
+  overflow-y: auto;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.page-card {
+  background: var(--pin-surface);
+  border: 1px solid var(--pin-border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.page-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 10px 8px;
+  border-bottom: 1px solid var(--pin-border);
+}
+
+.page-meta {
+  min-width: 0;
+  flex: 1;
+}
+
+.page-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.page-host {
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--pin-text-muted);
+}
+
+.clear-page-btn {
+  flex-shrink: 0;
+  border: none;
+  background: transparent;
+  color: var(--pin-text-muted);
+  font-size: 11px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.clear-page-btn:hover {
+  background: rgba(248, 113, 113, 0.14);
+  color: var(--pin-danger);
+}
+
+.pin-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.pin-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  transition: background 120ms ease;
+}
+
+.pin-item:last-child {
+  border-bottom: none;
+}
+
+.pin-item:hover {
+  background: var(--pin-surface-hover);
+}
+
+.pin-num {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--pin-accent-soft);
+  color: var(--pin-accent);
+  font-size: 10.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pin-btn {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  border: none;
+  background: transparent;
+  color: var(--pin-text);
+  padding: 0;
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.35;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pin-pct {
+  font-size: 10.5px;
+  color: var(--pin-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.del-btn {
+  border: none;
+  background: transparent;
+  color: var(--pin-text-muted);
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.del-btn:hover {
+  background: rgba(248, 113, 113, 0.14);
+  color: var(--pin-danger);
+}
+
+.empty {
+  padding: 28px 16px;
+  text-align: center;
+  color: var(--pin-text-muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 12px;
+  border-top: 1px solid var(--pin-border);
+  font-size: 10.5px;
+  color: var(--pin-text-muted);
+}
+
+kbd {
+  display: inline-block;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--pin-border);
+  color: var(--pin-text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+}

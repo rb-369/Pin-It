@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Pin It</title>
+    <link rel="stylesheet" href="./popup.css" />
+  </head>
+  <body>
+    <div class="app">
+      <header class="header">
+        <div class="brand">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" class="brand-icon" aria-hidden="true">
+            <path d="M12 2a7 7 0 0 0-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 0 0-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/>
+          </svg>
+          <span>Pin It</span>
+        </div>
+        <span id="total-count" class="total-badge">0</span>
+      </header>
+
+      <main id="content" class="content"></main>
+
+      <footer class="footer">
+        <span><kbd>Alt+P</kbd> pin</span>
+        <span><kbd>Alt+N</kbd> next</span>
+        <span><kbd>Alt+Shift+B</kbd> back</span>
+      </footer>
+    </div>
+    <script type="module" src="./popup.ts"></script>
+  </body>
+</html>

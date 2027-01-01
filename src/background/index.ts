@@ -4,11 +4,38 @@ import { PinStorageService } from '../shared/storage';
 const CONTEXT_MENU_ID = 'pin-it-create';
 const storage = new PinStorageService();
 
-async function sendToTab(tabId: number, message: ExtensionMessage): Promise<void> {
+function isInjectableUrl(url?: string): boolean {
+  return Boolean(url && (url.startsWith('http://') || url.startsWith('https://')));
+}
+
+async function ensureContentScript(tabId: number): Promise<boolean> {
+  try {
+    await chrome.scripting.executeScript({
+      target: { tabId },
+      files: ['content.js'],
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function sendToTab(tabId: number, message: ExtensionMessage, url?: string): Promise<void> {
+  try {
+    await chrome.tabs.sendMessage(tabId, message);
+    return;
+  } catch {
+    // Content script isn't injected yet (e.g. tab was already open before install/reload)
+  }
+
+  if (url && !isInjectableUrl(url)) return;
+  const injected = await ensureContentScript(tabId);
+  if (!injected) return;
+
   try {
     await chrome.tabs.sendMessage(tabId, message);
   } catch {
-    // Content script isn't available on chrome://, Web Store, or unloaded tabs
+    // Ignore if tab navigated away or is restricted
   }
 }
 
@@ -37,11 +64,20 @@ chrome.runtime.onInstalled.addListener(() => {
       contexts: ['page', 'selection'],
     });
   });
+
+  // Inject into already-open http(s) tabs so Pin It works immediately without refreshing
+  void chrome.tabs.query({}).then((tabs) => {
+    for (const tab of tabs) {
+      if (tab.id !== undefined && isInjectableUrl(tab.url)) {
+        void ensureContentScript(tab.id);
+      }
+    }
+  });
 });
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (info.menuItemId === CONTEXT_MENU_ID && tab?.id !== undefined) {
-    void sendToTab(tab.id, { type: 'CREATE_PIN', source: 'context-menu' });
+    void sendToTab(tab.id, { type: 'CREATE_PIN', source: 'context-menu' }, tab.url);
   }
 });
 
@@ -51,16 +87,16 @@ chrome.commands.onCommand.addListener(async (command) => {
 
   switch (command) {
     case 'create-pin':
-      await sendToTab(tab.id, { type: 'CREATE_PIN', source: 'command' });
+      await sendToTab(tab.id, { type: 'CREATE_PIN', source: 'command' }, tab.url);
       break;
     case 'jump-back':
-      await sendToTab(tab.id, { type: 'JUMP_BACK' });
+      await sendToTab(tab.id, { type: 'JUMP_BACK' }, tab.url);
       break;
     case 'next-pin':
-      await sendToTab(tab.id, { type: 'NEXT_PIN' });
+      await sendToTab(tab.id, { type: 'NEXT_PIN' }, tab.url);
       break;
     case 'toggle-pill':
-      await sendToTab(tab.id, { type: 'TOGGLE_PILL' });
+      await sendToTab(tab.id, { type: 'TOGGLE_PILL' }, tab.url);
       break;
     default:
       break;

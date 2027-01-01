@@ -3,7 +3,8 @@
   "name": "Pin It",
   "version": "0.1.0",
   "description": "Pin spots and passages on long web pages, see scrollbar tick marks, and bounce back without losing your place.",
-  "permissions": ["storage", "contextMenus", "activeTab"],
+  "permissions": ["storage", "contextMenus", "activeTab", "scripting"],
+  "host_permissions": ["http://*/*", "https://*/*"],
   "action": {
     "default_title": "Pin It",
     "default_popup": "popup.html",

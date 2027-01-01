@@ -20,6 +20,14 @@ function initPinItContent(): void {
   let currentNormalizedUrl = normalizeUrl(currentUrl);
   let pins: Pin[] = [];
   let cycleIndex = -1;
+  const lastActionAt: Record<string, number> = {};
+
+  const shouldRunAction = (action: string): boolean => {
+    const now = Date.now();
+    if (now - (lastActionAt[action] ?? 0) < 200) return false;
+    lastActionAt[action] = now;
+    return true;
+  };
 
   // Mount isolated Shadow DOM host
   const host = document.createElement('div');
@@ -179,16 +187,16 @@ function initPinItContent(): void {
   chrome.runtime.onMessage.addListener((message: ExtensionMessage) => {
     switch (message.type) {
       case 'CREATE_PIN':
-        void createPin();
+        if (shouldRunAction('create')) void createPin();
         break;
       case 'JUMP_BACK':
-        jumpBack();
+        if (shouldRunAction('back')) jumpBack();
         break;
       case 'NEXT_PIN':
-        nextPin();
+        if (shouldRunAction('next')) nextPin();
         break;
       case 'TOGGLE_PILL':
-        pill.toggle();
+        if (shouldRunAction('toggle')) pill.toggle();
         break;
       case 'JUMP_TO_PIN': {
         const target = pins.find((p) => p.id === message.pinId);
@@ -201,6 +209,37 @@ function initPinItContent(): void {
         break;
     }
   });
+
+  // In-page keyboard shortcut fallback (in case Chrome didn't bind Alt+P globally)
+  const isEditableTarget = (target: EventTarget | null): boolean => {
+    if (!(target instanceof HTMLElement)) return false;
+    const tag = target.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+    return target.isContentEditable;
+  };
+
+  window.addEventListener(
+    'keydown',
+    (e: KeyboardEvent) => {
+      if (!e.altKey || e.ctrlKey || e.metaKey || e.repeat) return;
+      if (isEditableTarget(e.target)) return;
+
+      if (e.code === 'KeyP' && !e.shiftKey) {
+        e.preventDefault();
+        if (shouldRunAction('create')) void createPin();
+      } else if (e.code === 'KeyP' && e.shiftKey) {
+        e.preventDefault();
+        if (shouldRunAction('toggle')) pill.toggle();
+      } else if (e.code === 'KeyN' && !e.shiftKey) {
+        e.preventDefault();
+        if (shouldRunAction('next')) nextPin();
+      } else if (e.code === 'KeyB' && e.shiftKey) {
+        e.preventDefault();
+        if (shouldRunAction('back')) jumpBack();
+      }
+    },
+    true,
+  );
 
   // Handle SPA route changes
   const checkUrlChange = () => {

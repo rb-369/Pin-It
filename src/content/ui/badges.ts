@@ -1,5 +1,5 @@
 import type { Pin } from '../../shared/types';
-import { resolvePinTarget } from '../anchoring';
+import { findTextRangeInElement, resolvePinTarget } from '../anchoring';
 
 export interface BadgesCallbacks {
   onJump: (pin: Pin) => void;
@@ -8,6 +8,7 @@ export interface BadgesCallbacks {
 interface TrackedBadge {
   pin: Pin;
   element: Element;
+  scrollContainer: HTMLElement | null;
   badge: HTMLButtonElement;
 }
 
@@ -44,7 +45,12 @@ export class InlineBadges {
       });
 
       this.layer.appendChild(badge);
-      this.tracked.push({ pin, element: resolved.element, badge });
+      this.tracked.push({
+        pin,
+        element: resolved.element,
+        scrollContainer: resolved.scrollContainer,
+        badge,
+      });
     });
 
     this.schedulePositionUpdate();
@@ -58,6 +64,19 @@ export class InlineBadges {
     });
   }
 
+  private getAnchorRect(item: TrackedBadge): DOMRect {
+    if (item.pin.kind === 'selection' && item.pin.anchor.textQuote) {
+      const range = findTextRangeInElement(item.element, item.pin.anchor.textQuote);
+      if (range) {
+        const rangeRect = range.getBoundingClientRect();
+        if (rangeRect.width > 0 || rangeRect.height > 0) {
+          return rangeRect;
+        }
+      }
+    }
+    return item.element.getBoundingClientRect();
+  }
+
   private updatePositions(): void {
     const vh = window.innerHeight;
     for (const item of this.tracked) {
@@ -65,36 +84,67 @@ export class InlineBadges {
         item.badge.style.display = 'none';
         continue;
       }
-      const rect = item.element.getBoundingClientRect();
-      const outOfView = rect.bottom < -20 || rect.top > vh + 20 || rect.width === 0;
+
+      const rect = this.getAnchorRect(item);
+      const containerRect =
+        item.scrollContainer && item.scrollContainer.isConnected
+          ? item.scrollContainer.getBoundingClientRect()
+          : null;
+
+      const minTop = containerRect ? containerRect.top - 12 : -20;
+      const maxTop = containerRect ? containerRect.bottom + 12 : vh + 20;
+      const outOfView = rect.bottom < minTop || rect.top > maxTop || rect.width === 0;
       if (outOfView) {
         item.badge.style.display = 'none';
         continue;
       }
 
-      const left = Math.max(6, Math.round(rect.left - 24));
-      const top = Math.max(6, Math.round(rect.top + 2));
+      const minLeft = containerRect ? Math.max(8, Math.round(containerRect.left + 4)) : 8;
+      const left = Math.max(minLeft, Math.round(rect.left - 24));
+      const top = Math.max(
+        containerRect ? Math.round(containerRect.top + 4) : 6,
+        Math.round(rect.top),
+      );
       item.badge.style.display = 'inline-flex';
       item.badge.style.left = `${left}px`;
       item.badge.style.top = `${top}px`;
     }
   }
 
-  flashHighlight(element: Element | null): void {
+  flashHighlight(element: Element | null, textQuote?: string): void {
     if (!element) return;
+
+    // Prefer highlighting the exact pinned word/phrase when available
+    if (textQuote && textQuote.trim().length >= 2) {
+      const range = findTextRangeInElement(element, textQuote);
+      if (range) {
+        const rects = Array.from(range.getClientRects()).filter(
+          (r) => r.width > 0 && r.height > 0,
+        );
+        if (rects.length > 0) {
+          for (const r of rects) {
+            this.spawnPulse(r.left - 3, r.top - 2, r.width + 6, r.height + 4);
+          }
+          return;
+        }
+      }
+    }
+
+    // Fallback: highlight the anchored block element
     const rect = element.getBoundingClientRect();
     if (rect.width === 0 && rect.height === 0) return;
+    this.spawnPulse(rect.left - 6, rect.top - 4, rect.width + 12, rect.height + 8);
+  }
 
+  private spawnPulse(left: number, top: number, width: number, height: number): void {
     const pulse = document.createElement('div');
     pulse.className = 'jump-pulse';
-    const padX = 6;
-    const padY = 4;
-    pulse.style.left = `${Math.max(0, Math.round(rect.left - padX))}px`;
-    pulse.style.top = `${Math.max(0, Math.round(rect.top - padY))}px`;
-    pulse.style.width = `${Math.min(window.innerWidth, Math.round(rect.width + padX * 2))}px`;
-    pulse.style.height = `${Math.min(window.innerHeight, Math.round(rect.height + padY * 2))}px`;
+    pulse.style.left = `${Math.max(0, Math.round(left))}px`;
+    pulse.style.top = `${Math.max(0, Math.round(top))}px`;
+    pulse.style.width = `${Math.min(window.innerWidth, Math.round(width))}px`;
+    pulse.style.height = `${Math.min(window.innerHeight, Math.round(height))}px`;
 
     this.layer.appendChild(pulse);
-    window.setTimeout(() => pulse.remove(), 1250);
+    window.setTimeout(() => pulse.remove(), 1850);
   }
 }

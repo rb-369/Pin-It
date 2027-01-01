@@ -90,44 +90,47 @@ export const SHADOW_STYLES = /* css */ `
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
   border-radius: 50%;
-  background: var(--pin-bg);
-  border: 1px solid rgba(245, 158, 11, 0.7);
-  color: var(--pin-accent);
-  font-size: 10px;
-  font-weight: 700;
+  background: var(--pin-accent);
+  border: 1.5px solid #18181b;
+  color: #18181b;
+  font-size: 10.5px;
+  font-weight: 800;
   font-variant-numeric: tabular-nums;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 2px 10px rgba(245, 158, 11, 0.45), 0 1px 3px rgba(0, 0, 0, 0.4);
   pointer-events: auto;
   cursor: pointer;
+  z-index: 2147483641;
   transition: transform 140ms ease, background 140ms ease;
 }
 
 .inline-badge:hover {
-  transform: scale(1.12);
-  background: var(--pin-accent-soft);
+  transform: scale(1.16);
+  background: var(--pin-accent-hover);
 }
 
 /* Highlight pulse on jump */
 .jump-pulse {
   position: fixed;
-  border-radius: 6px;
-  background: var(--pin-pulse);
-  border: 1px solid rgba(245, 158, 11, 0.55);
+  border-radius: 4px;
+  background: rgba(245, 158, 11, 0.38);
+  border: 1px solid rgba(245, 158, 11, 0.85);
+  box-shadow: 0 0 12px rgba(245, 158, 11, 0.35);
   pointer-events: none;
-  animation: pin-pulse-fade 1200ms ease-out forwards;
+  animation: pin-pulse-fade 1800ms ease-out forwards;
 }
 
 @keyframes pin-pulse-fade {
   0% {
     opacity: 1;
-    transform: scale(1.01);
+  }
+  70% {
+    opacity: 0.75;
   }
   100% {
     opacity: 0;
-    transform: scale(1);
   }
 }
 

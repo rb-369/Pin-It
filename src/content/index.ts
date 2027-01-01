@@ -177,7 +177,10 @@ function initPinItContent(): void {
     pill.update(pins, returnStack.size > 0);
     window.setTimeout(() => {
       badges.schedulePositionUpdate();
-      badges.flashHighlight(resolved.element);
+      badges.flashHighlight(
+        resolved.element,
+        pin.kind === 'selection' ? pin.anchor.textQuote : undefined,
+      );
     }, 350);
   };
 
@@ -210,9 +213,12 @@ function initPinItContent(): void {
       cycleIndex = pins.length - 1;
       renderAll();
 
-      // Brief visual confirmation pulse on the pinned element
+      // Brief visual confirmation pulse on the pinned word or element
       const resolved = resolvePinTarget(created);
-      badges.flashHighlight(resolved.element);
+      badges.flashHighlight(
+        resolved.element,
+        created.kind === 'selection' ? created.anchor.textQuote : undefined,
+      );
     } catch {
       teardownIfInvalid();
     }
